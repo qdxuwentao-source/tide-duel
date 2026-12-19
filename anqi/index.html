@@ -1,0 +1,79 @@
+<!doctype html><html lang="zh-CN"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>三国 · 暗旗</title>
+<style>
+*{box-sizing:border-box}body{margin:0;color:#efe3c5;background:radial-gradient(ellipse at 52% 20%,#2b504c,#101e22 62%,#091115);min-height:100vh;font:16px/1.5 system-ui}main{max-width:980px;margin:auto;padding:16px}header,section,footer{display:flex;align-items:center;justify-content:space-between;gap:10px}h1,h2,strong,b{font-family:STKaiti,KaiTi,serif}h1{font-size:30px;letter-spacing:5px;color:#f4d296;margin:8px 0}button{font:inherit;cursor:pointer;color:inherit;background:#182a2d;border:1px solid #87785a;border-radius:7px;padding:8px 14px}button:disabled{cursor:default}button:enabled:hover,button:focus-visible,.selected{outline:2px solid #f8ce78;outline-offset:2px}small{color:#b5c9bc;display:block;font-size:13px}article{padding:18px 0;text-align:center}#seats button{flex:1;background:linear-gradient(130deg,#314641,#15272b);padding:14px 4px;position:relative}#seats .dead{opacity:.45}strong{font-size:25px;letter-spacing:3px}em{display:block;color:#ff8971;letter-spacing:3px;font-style:normal}i{display:inline-grid;place-items:center;background:#953832;color:#ffe7b5;border:3px double #f5c490;width:48px;height:57px;font: bold 30px serif;clip-path:polygon(0 0,100% 0,100% 100%,50% 84%,0 100%);margin-bottom:6px;padding-bottom:6px}#log{height:119px;overflow:auto;font-size:14px;color:#b8cabc;padding:8px;background:#08161966;border-block:1px solid #c9ab6d44;margin:15px auto;text-align:center}#log div:last-child{color:#ffdda1}#hand{display:flex;gap:7px;justify-content:center;flex-wrap:wrap;padding:13px 0}#hand button{width:106px;height:136px;background:linear-gradient(135deg,#fff2ce,#d5b889);color:#392716;border:4px double #876238;padding:4px;box-shadow:0 4px 10px #0005}#hand b{font-size:26px;display:block;color:#932e25;margin-bottom:8px}#hand small{color:#443829}#hand .selected{transform:translateY(-9px)}#hand button:disabled{filter:brightness(.69)}.gold{background:#e9c17c;color:#271e12;font-weight:bold}#hint{color:#ffda94;text-align:center;padding:8px}dialog{background:#152a2d;color:#f4e4c2;border:1px solid #d7b57b;border-radius:12px;width:min(92%,480px);padding:24px}dialog::backdrop{background:#030b10b8}dialog button{margin:5px}#pick button{display:block;width:100%;margin:12px 0}#pick b{font-size:22px;color:#ffd692}#action{display:flex;gap:6px;justify-content:center;flex-wrap:wrap}footer{border-top:1px solid #826d49;padding-top:10px} @media(max-width:620px){main{padding:9px}body{font-size:14px}h1{font-size:21px}button{padding:7px}strong{font-size:19px}small{font-size:11px}#hand button{width:22%;height:102px}#hand b{font-size:20px;margin:0}#log{height:82px;margin:8px auto}i{width:32px;height:41px;font-size:21px}#seats{gap:5px}em{letter-spacing:0}#seats button{padding:7px 1px}}
+</style>
+<main><header><h1>三国 · 暗旗</h1><span id="round"></span><button onclick="rules.showModal()">军规</button></header>
+<section id="seats"></section><div id="log"></div><section><strong id="me"></strong><em id="life"></em><button id="power" onclick="skill()"></button></section>
+<div id="hint"></div><div id="hand"></div><div id="action"></div><footer><small id="ability"></small><button onclick="restart.showModal()">重开</button></footer></main>
+<dialog id="pick" oncancel="event.preventDefault()"><h1>三国 · 暗旗</h1>你是主帅。三面军旗之下，一人护你，两人谋反。<p>选择主帅，找出并击败两名叛将。</p><div id="choices"></div></dialog>
+<dialog id="rules"><h2>军规</h2><p>暗卫与主帅同阵营。叛将全灭则胜，主帅阵亡则败。观察攻击对象或用密诏查明身份。暗卫也可能被你误伤。</p><p>每轮摸两张牌，可主动出牌三次，其中突袭最多两次。技能每轮一次，不占出牌次数。点牌后按提示行动。回合结束保留最左侧六张。</p><p>敌方行动时可用拒马抵挡突袭。焚营无法抵挡。第九轮起，每轮结束时所有存活武将同时失去一点体力，主帅同时阵亡算败。</p><button onclick="rules.close()">返回</button></dialog>
+<dialog id="restart"><p>放弃当前战局，重新选将？</p><button onclick="restart.close()">取消</button><button onclick="restart.close();choose()">重新选将</button></dialog>
+<dialog id="result" oncancel="event.preventDefault()"><h1 id="verdict"></h1><p id="reveal"></p><button onclick="result.close();choose()">再战一局</button></dialog>
+<script>
+const $=id=>document.getElementById(id),heroes=[['曹操','筹粮','摸两张牌'],['孙权','换防','将最左一张牌换成拒马并摸一张'],['刘备','安军','弃最左一张牌，恢复一点体力'],['周瑜','火计','将最左一张牌换成焚营']],cards={突袭:'对一人造成一点伤害',拒马:'受突袭时抵挡一次',回春:'自己恢复一点体力',密诏:'查看一人身份并摸一张',焚营:'造成一点伤害，无法抵挡',断粮:'令一人弃两张牌',征调:'摸三张牌'}
+let P,H,n,left,strikes,used,phase,sel,seat,timer,historyLog
+const random=a=>a[Math.floor(Math.random()*a.length)]
+function draw(p,count){while(count--)p.hand.push(random('突袭 突袭 突袭 突袭 拒马 拒马 回春 焚营 断粮 密诏 征调'.split(' ')))}
+function note(s){historyLog.push(s);$('log').innerHTML=historyLog.map(x=>'<div>'+x+'</div>').join('');$('log').scrollTop=999999}
+function choose(){clearTimeout(timer);phase='pick';$('choices').innerHTML=heroes.map(([a,b,c],i)=>'<button onclick="start('+i+')"><b>'+a+'</b>　'+b+' · '+c+'</button>').join('');$('pick').showModal()}
+function start(i){
+ $('pick').close();H=heroes[i];n=0;historyLog=[]
+ let friend=random([1,2,3])
+ P=[H[0],'赵云','张辽','甘宁'].map((name,j)=>({name,role:j===0?'主帅':j===friend?'暗卫':'叛将',hp:j?4:6,hand:[],seen:false}))
+ P.forEach(p=>draw(p,3));P[0].hand.push('密诏','突袭','拒马');note('军帐落锁，三将入席。');begin()
+}
+function begin(){n++;left=3;strikes=2;used=false;phase='turn';sel=-1;seat=0;if(n>1)draw(P[0],2);note('第 '+n+' 轮 · 主帅发令');render()}
+function hearts(p){return '♥'.repeat(p.hp)+'♡'.repeat((p===P[0]?6:4)-p.hp)}
+function render(){
+ let a=P[0],turn=phase==='turn',key=a.hand[sel],aim=key&& !['回春','征调'].includes(key)
+ $('round').textContent='第 '+n+' 轮'
+ $('seats').innerHTML=P.map((p,i)=>!i?'':'<button class="'+(!p.hp?'dead':seat===i?'selected':'')+'" '+(turn&&aim&&p.hp?'':'disabled')+' onclick="play('+i+')"><i>'+p.name[0]+'</i><br><strong>'+p.name+'</strong><em>'+hearts(p)+'</em><small>'+(!p.hp||p.seen||phase==='over'?p.role:'身份未明')+' · '+p.hand.length+' 张</small></button>').join('')
+ $('me').textContent=a.name+' · 主帅';$('life').textContent=hearts(a);$('ability').textContent=H[1]+' · '+H[2]
+ $('power').textContent=used?'已发动':H[1];$('power').disabled=!turn||used||(H[1]!=='筹粮'&&!a.hand.length)||(H[1]==='安军'&&a.hp===6)
+ $('hand').innerHTML=a.hand.map((c,i)=>'<button class="'+(i===sel?'selected':'')+'" '+(!turn||!left||c==='拒马'||c==='回春'&&a.hp===6||c==='突袭'&&!strikes?'disabled':'')+' onclick="selectCard('+i+')"><b>'+c+'</b><small>'+cards[c]+'</small></button>').join('')
+ $('hint').textContent=turn?(key?(aim?'选择上方武将':'确认使用')+' · '+key:'可出牌 '+left+' 次 · 突袭剩余 '+strikes+' 次'):phase==='block'?P[seat].name+' 突袭你，是否抵挡？':phase==='over'?'战局结束':(P[seat]?.name||'全军')+' 行动中'
+ $('action').innerHTML=turn?((key&&!aim?'<button class="gold" onclick="play(0)">使用</button>':'')+'<button onclick="endTurn()">结束回合'+(a.hand.length>6?' · 弃右侧 '+(a.hand.length-6)+' 张':'')+'</button>'):phase==='block'?'<button class="gold" onclick="respond(true)">打出拒马</button><button onclick="respond(false)">承受伤害</button>':''
+}
+function selectCard(i){sel=sel===i?-1:i;render()}
+function skill(){let a=P[0];used=true;sel=-1;note(H[0]+' 发动 '+H[1]);switch(H[1]){
+case '筹粮':draw(a,2);break
+case '换防':a.hand[0]='拒马';draw(a,1);break
+case '安军':a.hand.shift();a.hp++;break
+case '火计':a.hand[0]='焚营'}render()}
+function wound(p){if(--p.hp===0)note(p.name+' 阵亡，身份为'+p.role)}
+function resolve(a,b,c){
+ note(a.name+(a===b?'':' 对 '+b.name)+' 使用 '+c)
+ if(c==='密诏'){b.seen=true;draw(a,1)}
+ if(c==='回春')a.hp++
+ if(c==='征调')draw(a,3)
+ if(c==='断粮')b.hand.splice(0,2)
+ if(c==='突袭'||c==='焚营'){
+ let x=b.hand.indexOf('拒马')
+ if(c==='突袭'&&x>=0){
+ if(b===P[0]){phase='block';render();return}
+ b.hand.splice(x,1);note(b.name+' 用拒马挡住突袭')
+ }else wound(b)}
+}
+function done(){
+ if(P[0].hp&&P.some(p=>p.hp&&p.role==='叛将'))return false
+ phase='over';clearTimeout(timer);$('verdict').textContent=P[0].hp?'平叛成功':'主帅阵亡';$('reveal').textContent=P.slice(1).map(p=>p.name+' · '+p.role).join('　');render();$('result').showModal();return true
+}
+function play(i){let a=P[0],c=a.hand.splice(sel,1)[0];sel=-1;left--;if(c==='突袭')strikes--;resolve(a,P[i],c);if(!done())render()}
+function endTurn(){P[0].hand.splice(6);sel=-1;phase='ai';advance()}
+function advance(){
+ if(done())return
+ while(++seat<4&&!P[seat].hp){}
+ if(seat===4){if(n>=9){note('粮尽，全军各失一点体力');P.filter(p=>p.hp).forEach(wound);if(done())return}begin();return}
+ render();timer=setTimeout(ai,850)
+}
+function ai(){
+ if($('restart').open||$('rules').open){timer=setTimeout(ai,300);return}
+ let a=P[seat];draw(a,2)
+ let b=a.role==='暗卫'?random(P.filter(p=>p.hp&&p.role==='叛将')):P[0]
+ let c=(a.hp<3?['回春']:[]).concat(['突袭','焚营','断粮','征调']).find(x=>a.hand.includes(x))
+ if(c){a.hand.splice(a.hand.indexOf(c),1);resolve(a,['回春','征调'].includes(c)?a:b,c)}else note(a.name+' 按兵不动')
+ a.hand.splice(6);if(phase!=='block')advance()
+}
+function respond(block){let a=P[0];if(block){a.hand.splice(a.hand.indexOf('拒马'),1);note('拒马生效')}else wound(a);phase='ai';advance()}
+choose()
+</script></html>
