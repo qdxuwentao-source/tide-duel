@@ -1,0 +1,98 @@
+<!doctype html><html lang="zh-CN"><meta charset=utf-8><meta name="viewport" content="width=device-width,initial-scale=1"><title>潮汐对决</title>
+<style>
+*{box-sizing:border-box;touch-action:none;user-select:none}body{margin:0;background:radial-gradient(ellipse at top,#123946,#05111c 75%);color:#daf9f3;font:15px system-ui;display:grid;place-items:center;height:100dvh}main{width:min(98vw,144vh,1120px)}header,footer{display:flex;align-items:center;justify-content:space-between;padding:1%}b{letter-spacing:.22em;color:#ffdf96;font-size:clamp(15px,3vw,28px)}canvas{width:100%;border:1px solid #40858a;border-radius:16px;display:block}button{font:inherit;background:#113441;color:inherit;border:1px solid #477881;padding:.7em 1em;border-radius:12px;cursor:pointer}button:active{background:#316e76}#go{background:#f7d795;color:#142533;font-weight:bold}small{color:#9dc6ca}@media(max-width:760px),(max-height:510px){body{font-size:12px}small{display:none}button{padding:.5em}}
+</style><main><header><b>潮汐对决</b><span id="score"></span><button id="go">开始对战</button></header><canvas width="1100" height="520"></canvas><footer><small>WASD 或点按移动 · 自动攻击 · 回到己方核心回血</small><button id="q">Q 破浪</button><button id="e">E 潮愈</button><button id="r">R 风暴</button></footer></main>
+<script>
+const c=document.querySelector('canvas'),g=c.getContext('2d'),colors=['#59f7da','#ff796e'],keys={},dist=(a,b)=>Math.hypot(a.x-b.x,a.y-b.y)
+let units,p,bot,t,next,fx,dest,mode,cd,k
+function unit(side,type,x,y,hp,range,damage,speed){
+ let a={side,type,x,y,hp,max:hp,range,damage,speed,wait:0};units.push(a);return a
+}
+function wave(){for(let s of [0,1])for(let i=0;i<4;i++)unit(s,'兵',s?960+i*19:140-i*19,230+i*20,115,45,13,49)}
+function reset(){
+ units=[];fx=[];cd=[0,0,0];k=[0,0];t=0;next=9;dest=null
+ for(let s of [0,1]){
+ unit(s,'核',s?1035:65,260,950,130,40,0)
+ unit(s,'塔',s?840:260,260,720,146,50,0)
+ unit(s,'将',s?930:170,260,540,122,39,118)}
+ p=units[2];p.damage=52;p.max=p.hp=650;bot=units[5];wave();mode='ready'
+}
+reset()
+function hit(a,n){a.hp-=n;a.flash=.1;if(a.hp<=0){
+ if(a.type==='将'){a.revive=6;k[1-a.side]++;if(a===p)dest=null}
+ if(a.type==='核'){mode=a.side?'胜利':'战败';go.textContent='再来一局'}
+}}
+function skill(i){
+ if(mode!=='play'||cd[i]>0||p.hp<=0)return
+ cd[i]=[4,10,15][i];let radius=[160,70,215][i]
+ if(i===1)p.hp=Math.min(p.max,p.hp+210)
+ else for(let a of units)if(a.side&&a.hp>0&&a.speed&&dist(a,p)<=radius)hit(a,i?180:85)
+ fx.push({x:p.x,y:p.y,radius,color:['#76eaff','#70ff9a','#ffda83'][i],life:.45})
+}
+function move(a,b,dt){let d=dist(a,b),f=Math.min(1,a.speed*dt/(d||1));a.x+=(b.x-a.x)*f;a.y+=(b.y-a.y)*f}
+function update(dt){
+ t+=dt;if(t>=next){wave();next+=9}
+ cd=cd.map(x=>Math.max(0,x-dt))
+ for(let a of units){
+ if(a.hp<=0){if(a.type==='将'&&(a.revive-=dt)<=0){a.hp=a.max;a.x=a.side?980:120;a.y=260}continue}
+ let base=units[a.side*3],enemy=(1-a.side)*3,tower=units[enemy+1]
+ if(a.type==='将'&&dist(a,base)<108)a.hp=Math.min(a.max,a.hp+70*dt)
+ a.wait-=dt;a.flash-=dt
+ let targets=units.filter(b=>b.hp>0&&b.side!==a.side&&(b!==units[enemy]||tower.hp<=0))
+ let rank=b=>dist(a,b)+(a.speed||b.type==='兵'?0:500)
+ let target=targets.filter(b=>dist(a,b)<=a.range).sort((b,c)=>rank(b)-rank(c))[0]
+ if(target&&a.wait<=0){
+ a.wait=a.type==='将'?.58:.91
+ fx.push({x:a.x,y:a.y,b:target,color:colors[a.side],life:.14});hit(target,a.damage)
+ if(mode!=='play')return}
+ if(a===p){
+ let x=+!!keys.d-!!keys.a,y=+!!keys.s-!!keys.w
+ if(x||y)dest={x:p.x+x*10,y:p.y+y*10}
+ if(dest)move(p,dest,dt)
+ if(x||y)dest=null
+ p.x=Math.max(22,Math.min(1078,p.x));p.y=Math.max(64,Math.min(460,p.y))
+ }else if(a===bot&&a.hp<125)move(a,base,dt)
+ else if(a.speed&&!target){
+ let goal=tower.hp>0?tower:units[enemy]
+ let near=targets.sort((b,c)=>dist(a,b)-dist(a,c))[0]
+ move(a,dist(a,near)<175?near:goal,dt)}
+ }
+ units=units.filter(a=>a.type!=='兵'||a.hp>0)
+ fx=fx.filter(f=>(f.life-=dt)>0)
+}
+function circle(x,y,r,col,line=0){g.beginPath();g.arc(x,y,r,0,7);g.fillStyle=g.strokeStyle=col;if(line){g.lineWidth=line;g.stroke()}else g.fill()}
+function label(str,x,y,size=16,color='#fff'){g.textAlign='center';g.fillStyle=color;g.font='bold '+size+'px system-ui';g.fillText(str,x,y)}
+function draw(){
+ g.fillStyle='#0a303b';g.fillRect(0,0,1100,520)
+ for(let i=0;i<90;i++)circle(i*137%1100,i*73%520,10+i%24,'#10434a')
+ g.fillStyle='#294753';g.fillRect(0,173,1100,174)
+ for(let i=0;i<22;i++)for(let j=0;j<4;j++){g.fillStyle='#34535c';g.fillRect(i*54-j%2*27,181+j*40,51,37)}
+ g.save();g.translate(550,260);g.rotate(.25);g.fillStyle='#167b9177';g.fillRect(-73,-400,146,800);g.restore()
+ circle(550,260,67,'#b6ffff55',2);circle(550,260,57,'#b6ffff44',1)
+ if(dest)circle(dest.x,dest.y,9,'white',2)
+ for(let a of units){
+ if(a.hp<=0)continue
+ let {x,y,type,side}=a,col=colors[side],r={核:36,塔:27,将:21,兵:11}[type]
+ if(!a.speed||a===p)circle(x,y,a.range,col+'42',1.5)
+ circle(x,y+6,r+3,'#04152688');circle(x,y,r,a.flash>0?'white':'#092030');circle(x,y,r,col,3)
+ g.save();g.translate(x,y);g.rotate(Math.PI/4);g.fillStyle=col;g.fillRect(-r*.53,-r*.53,r*1.06,r*1.06);g.restore()
+ if(type!=='兵')label(type==='将'?(side?'敌':'我'):type,x,y+6,16,'#082535')
+ g.fillStyle='#011621';g.fillRect(x-r-3,y-r-14,r*2+6,8);g.fillStyle=col;g.fillRect(x-r-2,y-r-13,(r*2+4)*a.hp/a.max,6)
+ }
+ for(let f of fx)if(f.b){g.strokeStyle=f.color;g.lineWidth=3;g.beginPath();g.moveTo(f.x,f.y);g.lineTo(f.b.x,f.b.y);g.stroke()}else circle(f.x,f.y,f.radius*(1-f.life/.45),f.color,5)
+ label('下一波兵线  '+Math.ceil(next-t)+' s',550,33)
+ if(mode!=='play'||p.hp<=0){
+ g.fillStyle='#041625dc';g.fillRect(280,194,540,132)
+ label(mode==='ready'?'护送兵线 · 击破红方核心':mode==='play'?'复活倒计时 '+Math.ceil(p.revive):mode,550,253,31,'#ffe09b')
+ label(mode==='ready'?'点按地面移动，靠近自动攻击。先拆塔，再攻核心。':'英雄击杀  '+k.join('  /  '),550,294,18)}
+ score.textContent=Math.floor(t/60)+':'+String(Math.floor(t%60)).padStart(2,'0')+'　'+k.join(' / ')
+ ;[q,e,r].forEach((b,i)=>b.textContent=['Q 破浪','E 潮愈','R 风暴'][i]+(cd[i]?' '+Math.ceil(cd[i]):''))
+}
+go.onclick=()=>{if(mode==='play'){mode='暂停';go.textContent='继续'}else{if(mode!=='暂停')reset();mode='play';go.textContent='暂停'}}
+;[q,e,r].forEach((b,i)=>b.onclick=()=>skill(i))
+onkeydown=e=>{let v=e.key.toLowerCase();keys[v]=true;if('qer'.includes(v)&&!e.repeat)skill('qer'.indexOf(v))}
+onkeyup=e=>keys[e.key.toLowerCase()]=false
+onblur=()=>{for(let v in keys)keys[v]=false;if(mode==='play')go.click()}
+c.onpointerdown=e=>{if(mode==='play'&&p.hp>0)dest={x:e.offsetX*1100/c.clientWidth,y:e.offsetY*520/c.clientHeight}}
+let last=0;function frame(now){if(mode==='play')update(Math.min(.05,(now-last)/1000));last=now;draw();requestAnimationFrame(frame)}frame(0)
+</script></html>
